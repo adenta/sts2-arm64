@@ -2,6 +2,8 @@
 
 **Slay the Spire 2, running natively on the Steam Frame.** No FEX, no streaming.
 
+**This isn't a VR port.** It's the regular flat-screen game, running in the Frame's theatre mode.
+
 Slay the Spire 2 is a Godot 4.5.1 + C# (.NET 9) game. Its game code (`sts2.dll`) and data
 (`SlayTheSpire2.pck`) don't depend on the CPU; only the engine, the .NET runtime and three native
 plugins are x86_64. This project builds arm64 versions of those on the Frame itself and runs
