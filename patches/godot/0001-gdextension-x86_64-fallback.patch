@@ -1,0 +1,16 @@
+--- a/core/extension/gdextension_library_loader.cpp
++++ b/core/extension/gdextension_library_loader.cpp
+@@ -354,6 +354,13 @@
+ 	}
+ 
+ 	library_path = find_extension_library(p_path, config, [](const String &p_feature) { return OS::get_singleton()->has_feature(p_feature); });
++
++	if (library_path.is_empty()) {
++		// sts2-steamframe: the game's extension configs only list x86_64 for linux. Take the
++		// x86_64 entry's file name; an arm64 build ships beside the executable under it.
++		library_path = find_extension_library(p_path, config, [](const String &p_feature) { return p_feature == "x86_64" || OS::get_singleton()->has_feature(p_feature); });
++		WARN_PRINT(vformat("sts2-steamframe: %s has no arm64 library, using x86_64 entry name: %s", p_path, library_path));
++	}
+ 
+ 	if (library_path.is_empty()) {
+ 		const String os_arch = OS::get_singleton()->get_name().to_lower() + "." + Engine::get_singleton()->get_architecture_name();

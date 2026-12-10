@@ -1,0 +1,12 @@
+diff --git a/src/helpers/common.h b/src/helpers/common.h
+index 2967bf3..24f3be9 100644
+--- a/src/helpers/common.h
++++ b/src/helpers/common.h
+@@ -12,6 +12,7 @@
+ 
+ #include <godot.hpp>
+ #include <variant/utility_functions.hpp>
++#include <cstdio>
+ 
+ #define MAX_PATH_SIZE 512
+ #define MAX_DRIVER_NAME_SIZE 256
