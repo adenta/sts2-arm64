@@ -4,7 +4,8 @@
 #   cd ~/sts2-steamframe && ./build.sh
 #
 # Needs: the FMOD Engine SDK for Linux (fmodstudioapi20306linux.tar.gz) in this directory,
-# and an arm64 libsteam_api.so from an installed Steam app (Half-Life: Alyx has one).
+# and an arm64 libsteam_api.so: from an installed native arm64 Steam app (Half-Life: Alyx has one),
+# or put in this directory by hand.
 # Re-runnable: finished steps are skipped. Full build ~25 min on the Frame, mostly Godot.
 # Logs: build/*.log
 set -eu
@@ -43,9 +44,10 @@ library_dirs()	# every Steam library folder
 	grep -E '^\s*"path"' "$STEAM/steamapps/libraryfolders.vdf" 2>/dev/null | cut -d'"' -f4
 }
 
-find_steam_api()	# an arm64 libsteam_api.so from an installed app, Half-Life: Alyx first
+find_steam_api()	# an arm64 libsteam_api.so: one put in $ROOT by hand, else from an installed app, Half-Life: Alyx first
 {
 	local lib f
+	[ -f "$ROOT/libsteam_api.so" ] && { echo "$ROOT/libsteam_api.so"; return; }
 	for lib in $(library_dirs); do
 		f="$lib/steamapps/common/Half-Life Alyx/game/bin/linuxsteamrtarm64/libsteam_api.so"
 		[ -f "$f" ] && { echo "$f"; return; }
@@ -65,8 +67,9 @@ done
 [ -f "$ROOT/$FMOD_TGZ" ] || { [ -f "$HOME/$FMOD_TGZ" ] && cp "$HOME/$FMOD_TGZ" "$ROOT/"; } \
 	|| die "put $FMOD_TGZ (FMOD Engine 2.03.06, Linux) in $HOME or $ROOT — see docs/COOKBOOK.md"
 STEAM_API=$(find_steam_api)
-[ -n "$STEAM_API" ] || die "no arm64 libsteam_api.so found; install Half-Life: Alyx (or another arm64 Steam app that ships one)"
+[ -n "$STEAM_API" ] || die "no arm64 libsteam_api.so found; install Half-Life: Alyx (or another native arm64 Steam app that ships one), or put an arm64 libsteam_api.so in $ROOT"
 echo "libsteam_api: $STEAM_API"
+file -b "$STEAM_API" | grep -q aarch64 || die "$STEAM_API is not an arm64 library"
 [ "$(md5sum < "$STEAM_API" | cut -c1-32)" = "$STEAMAPI_MD5" ] \
 	|| echo "WARNING: this libsteam_api.so differs from the tested one; the Steam shim may not match it"
 

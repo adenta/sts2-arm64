@@ -20,9 +20,10 @@ plays: menus, runs, shop, audio, Steam login and cloud saves.
 
 - A Steam Frame with **Developer Mode** on (gives you `ssh`).
 - Slay the Spire 2, installed on the Frame.
-- **Half-Life: Alyx** installed on the Frame (or another Steam app that ships an arm64
-  `libsteam_api.so`). Steam's arm64 client library can't be redistributed, so we borrow the
-  copy Alyx ships.
+- An **arm64 `libsteam_api.so`** (the Steamworks library), which can't be redistributed. Either:
+  - a native arm64 Steam app installed on the Frame that ships one, such as **Half-Life: Alyx**
+    or **Arcturus Vision Camera** (`build.sh` finds it), or
+  - an arm64 `libsteam_api.so` you put in `~/sts2-steamframe/` yourself.
 - The **FMOD Engine SDK 2.03.06 for Linux** (free account at fmod.com; not redistributable).
 - About 3 GB of free space and ~25 minutes of build time.
 

@@ -1,3 +1,4 @@
 /build/
 /game/
 /fmodstudioapi*.tar.gz
+/libsteam_api.so

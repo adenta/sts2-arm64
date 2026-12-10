@@ -22,8 +22,10 @@ Optional, so you don't type the password every time: `ssh-copy-id steamos@<frame
 In Steam on the Frame, install:
 
 - **Slay the Spire 2**
-- **Half-Life: Alyx**: only for its arm64 `libsteam_api.so` (Steam's game library for arm64).
-  Any other Steam app that ships an arm64 `libsteam_api.so` works too; `build.sh` searches for one.
+- **Half-Life: Alyx**: only for its arm64 `libsteam_api.so` (the Steamworks library for arm64).
+  Any other native arm64 Steam app that ships one works too, such as Arcturus Vision Camera;
+  `build.sh` searches your Steam libraries for one. No such app? Put an arm64 `libsteam_api.so`
+  in `~/sts2-steamframe/` after cloning (step 4); `build.sh` uses that one first.
 
 **Back up your saves first** (on the Frame):
 
