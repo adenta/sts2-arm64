@@ -1,3 +1,5 @@
+> **Experimental Googlebook branch:** see [Omarchy ARM64 instructions](docs/GOOGLEBOOK.md). The results below are upstream Steam Frame results, not XPS test results.
+
 # sts2-steamframe
 
 **Slay the Spire 2, running natively on the Steam Frame.** No FEX, no streaming.

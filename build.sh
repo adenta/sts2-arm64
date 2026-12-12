@@ -13,7 +13,7 @@ set -eu
 ROOT=$(dirname "$(readlink -f "$0")")
 B=$ROOT/build
 OUT=$ROOT/game
-JOBS=${JOBS:-$(nproc)}
+JOBS=${JOBS:-2}
 STEAM=$HOME/.local/share/Steam
 
 GODOT_VER=4.5.1-stable
@@ -25,7 +25,7 @@ FMOD_SHA=592ad4d0dfef7d95294095ca9c3f4fc8739f2681d0c165db2c199daadf5ca09a
 FMODGDE_TAG=6.1.0-4.5.0
 SPINE_SHA=5cb78e77d3711ddcd80c7bd043bb11cf70fcc88c		# spine-runtimes branch 4.2
 GODOTCPP_SHA=27d9dd23c83871e0619fca5dc2cddfbfd69e926a	# godot-cpp branch 4.5
-STEAMAPI_MD5=0fd8c9472a336c8066b797068351fd0c			# arm64 libsteam_api.so the shim was written against
+STEAMAPI_SHA=6010ff5049f0154a270092cb93729f1fc691d28e3b8a6f5fc6f8fcccfbd1e508
 
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
@@ -33,7 +33,7 @@ die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 fetch()	# fetch URL FILE SHA256
 {
 	if [ ! -f "$2" ]; then
-		curl -fSL --progress-bar -o "$2.part" "$1" || die "download failed: $1"
+		curl -fsSL --retry 2 -o "$2.part" "$1" || die "download failed: $1"
 		mv "$2.part" "$2"
 	fi
 	echo "$3  $2" | sha256sum -c --quiet || die "checksum mismatch: $2"
@@ -60,30 +60,68 @@ find_steam_api()	# an arm64 libsteam_api.so: one put in $ROOT by hand, else from
 }
 
 # ---------------------------------------------------------------- checks
-[ "$(uname -m)" = aarch64 ] || die "run this on the Steam Frame (aarch64), not $(uname -m)"
-for t in gcc g++ python3 git curl patch file; do
+[ "$(uname -m)" = aarch64 ] || die "run this on Linux (aarch64), not $(uname -m)"
+for t in gcc g++ git curl patch file; do
 	command -v $t > /dev/null || die "missing tool: $t"
 done
-[ -f "$ROOT/$FMOD_TGZ" ] || { [ -f "$HOME/$FMOD_TGZ" ] && cp "$HOME/$FMOD_TGZ" "$ROOT/"; } \
-	|| die "put $FMOD_TGZ (FMOD Engine 2.03.06, Linux) in $HOME or $ROOT — see docs/COOKBOOK.md"
-STEAM_API=$(find_steam_api)
-[ -n "$STEAM_API" ] || die "no arm64 libsteam_api.so found; install Half-Life: Alyx (or another native arm64 Steam app that ships one), or put an arm64 libsteam_api.so in $ROOT"
-echo "libsteam_api: $STEAM_API"
-file -b "$STEAM_API" | grep -q aarch64 || die "$STEAM_API is not an arm64 library"
-[ "$(md5sum < "$STEAM_API" | cut -c1-32)" = "$STEAMAPI_MD5" ] \
-	|| echo "WARNING: this libsteam_api.so differs from the tested one; the Steam shim may not match it"
-
+MODE=${1:-all}
+case $MODE in
+    all|base|dotnet|spine|steamworks|godot|check) ;;
+    *) echo 'usage: ./build.sh [check|dotnet|godot|spine|steamworks|base|all]' >&2; exit 2 ;;
+esac
+[[ $JOBS =~ ^[1-9][0-9]*$ ]] || die 'JOBS must be positive'
+missing=0
+if [[ $MODE == all || $MODE == check ]]; then
+    FMOD_ARCHIVE=${FMOD_ARCHIVE:-}
+    for dir in "$ROOT" "$HOME/Downloads" "$HOME"; do
+        if [[ -z $FMOD_ARCHIVE && -f $dir/$FMOD_TGZ ]]; then FMOD_ARCHIVE=$dir/$FMOD_TGZ; fi
+    done
+    if [[ ! -f $FMOD_ARCHIVE ]]; then
+        echo "Missing $FMOD_TGZ in ~/Downloads" >&2; missing=1
+    else
+        FMOD_ARCHIVE=$(realpath "$FMOD_ARCHIVE")
+        echo "$FMOD_SHA  $FMOD_ARCHIVE" | sha256sum -c --quiet || die 'FMOD SDK checksum mismatch'
+    fi
+fi
+if [[ $MODE == all || $MODE == check || $MODE == steamworks ]]; then
+    STEAM_API=${STEAM_API:-$(find_steam_api)}
+    if [[ ! -f $STEAM_API ]] || ! file -Lb "$STEAM_API" | grep -q aarch64; then
+        echo 'Missing ARM64 libsteam_api.so; set STEAM_API to its path' >&2; missing=1
+    else
+        STEAM_API=$(realpath "$STEAM_API")
+        [[ $(sha256sum < "$STEAM_API" | cut -d' ' -f1) == "$STEAMAPI_SHA" ]] || die 'Steamworks differs from tested shim; review ABI before continuing'
+    fi
+    (( missing == 0 )) || exit 1
+    if [[ $MODE == check ]]; then echo 'SDK inputs match'; exit 0; fi
+fi
 mkdir -p "$B" "$OUT/overlay"
 cd "$B"
+if [[ $MODE == dotnet || $MODE == base || $MODE == all ]]; then
+# ---------------------------------------------------------------- .NET runtime
+if [ ! -f "dotnet/host/fxr/$DOTNET_VER/libhostfxr.so" ]; then
+	say ".NET $DOTNET_VER runtime (arm64)"
+	fetch "https://builds.dotnet.microsoft.com/dotnet/Runtime/$DOTNET_VER/dotnet-runtime-$DOTNET_VER-linux-arm64.tar.gz" \
+		"dotnet-runtime-$DOTNET_VER-linux-arm64.tar.gz" "$DOTNET_SHA"
+	mkdir -p dotnet
+	tar xzf "dotnet-runtime-$DOTNET_VER-linux-arm64.tar.gz" -C dotnet
+fi
+fi
 
+if [[ $MODE == dotnet ]]; then exit 0; fi
 # ---------------------------------------------------------------- scons
-if [ ! -x venv/bin/scons ]; then
+if [[ -x venv/bin/scons ]]; then
+    :
+elif command -v uv >/dev/null; then
+    uv venv --allow-existing venv
+    uv pip install --python venv/bin/python scons==4.11.1
+else
 	say "scons (python venv)"
 	python3 -m venv venv
 	venv/bin/pip -q install scons==4.11.1
 fi
 SCONS="nice -n 5 $B/venv/bin/scons"
 
+if [[ $MODE == godot || $MODE == base || $MODE == all ]]; then
 # ---------------------------------------------------------------- Godot engine
 GODOT=$B/godot-$GODOT_VER
 GODOT_BIN=$GODOT/bin/godot.linuxbsd.template_release.arm64.mono
@@ -101,21 +139,46 @@ if [ ! -f "$GODOT_BIN" ]; then
 		module_mono_enabled=yes production=yes lto=none -j"$JOBS") > godot-build.log 2>&1 \
 		|| die "Godot build failed, see $B/godot-build.log"
 fi
-
-# ---------------------------------------------------------------- .NET runtime
-if [ ! -f "dotnet/host/fxr/$DOTNET_VER/libhostfxr.so" ]; then
-	say ".NET $DOTNET_VER runtime (arm64)"
-	fetch "https://builds.dotnet.microsoft.com/dotnet/Runtime/$DOTNET_VER/dotnet-runtime-$DOTNET_VER-linux-arm64.tar.gz" \
-		"dotnet-runtime-$DOTNET_VER-linux-arm64.tar.gz" "$DOTNET_SHA"
-	mkdir -p dotnet
-	tar xzf "dotnet-runtime-$DOTNET_VER-linux-arm64.tar.gz" -C dotnet
 fi
 
+if [[ $MODE == spine || $MODE == base || $MODE == all ]]; then
+# ---------------------------------------------------------------- Spine
+SPINE_SO=spine-runtimes/spine-godot/example-v4-extension/bin/linux/libspine_godot.linux.template_release.arm64.so
+if [ ! -f "$SPINE_SO" ]; then
+	say "spine-godot (runtimes 4.2)"
+	if [ ! -f spine-runtimes/.prepared ]; then
+		rm -rf spine-runtimes
+		git init -q spine-runtimes
+		git -C spine-runtimes fetch -q --depth 1 https://github.com/EsotericSoftware/spine-runtimes "$SPINE_SHA"
+		git -C spine-runtimes checkout -q FETCH_HEAD
+		spine-runtimes/spine-godot/build/setup-extension.sh 4.5-stable false
+		git -C spine-runtimes/spine-godot/godot-cpp fetch -q --depth 1 origin "$GODOTCPP_SHA"
+		git -C spine-runtimes/spine-godot/godot-cpp checkout -q FETCH_HEAD
+		touch spine-runtimes/.prepared
+	fi
+	(cd spine-runtimes/spine-godot && $SCONS platform=linux arch=arm64 target=template_release -j"$JOBS") \
+		> spine-build.log 2>&1 || die "spine build failed, see $B/spine-build.log"
+fi
+fi
+
+if [[ $MODE == steamworks || $MODE == all ]]; then
+# Steamworks: the real arm64 lib renamed to libsteam_apX.so, behind our libsteam_api.so shim
+"$B/venv/bin/python" -I - "$STEAM_API" "$OUT/overlay/libsteam_apX.so" <<'PY'
+import sys
+d = open(sys.argv[1], "rb").read()
+old, new = b"\0libsteam_api.so\0", b"\0libsteam_apX.so\0"
+assert d.count(old) == 1, "unexpected libsteam_api.so layout"
+open(sys.argv[2], "wb").write(d.replace(old, new))
+PY
+gcc -shared -fPIC -O2 -o "$OUT/overlay/libsteam_api.so" "$ROOT/steam_shim/steam_shim.c" \
+	-Wl,--no-as-needed -L"$OUT/overlay" -l:libsteam_apX.so -Wl,-rpath,'$ORIGIN'
+
+fi
+if [[ $MODE != all ]]; then exit 0; fi
 # ---------------------------------------------------------------- FMOD
 if [ ! -d fmodstudioapi20306linux ]; then
 	say "FMOD SDK"
-	echo "$FMOD_SHA  $ROOT/$FMOD_TGZ" | sha256sum -c --quiet || echo "WARNING: $FMOD_TGZ differs from the tested one"
-	tar xzf "$ROOT/$FMOD_TGZ"
+	tar xzf "$FMOD_ARCHIVE"
 fi
 mkdir -p fmodsdk
 ln -sfn ../fmodstudioapi20306linux/api fmodsdk/linux
@@ -135,23 +198,6 @@ if [ ! -f "$FMODGDE_SO" ]; then
 		|| die "fmod-gdextension build failed, see $B/fmod-build.log"
 fi
 
-# ---------------------------------------------------------------- Spine
-SPINE_SO=spine-runtimes/spine-godot/example-v4-extension/bin/linux/libspine_godot.linux.template_release.arm64.so
-if [ ! -f "$SPINE_SO" ]; then
-	say "spine-godot (runtimes 4.2)"
-	if [ ! -d spine-runtimes/spine-godot/godot-cpp ]; then
-		rm -rf spine-runtimes
-		git init -q spine-runtimes
-		git -C spine-runtimes fetch -q --depth 1 https://github.com/EsotericSoftware/spine-runtimes "$SPINE_SHA"
-		git -C spine-runtimes checkout -q FETCH_HEAD
-		spine-runtimes/spine-godot/build/setup-extension.sh 4.5-stable false
-		git -C spine-runtimes/spine-godot/godot-cpp fetch -q --depth 1 origin "$GODOTCPP_SHA"
-		git -C spine-runtimes/spine-godot/godot-cpp checkout -q FETCH_HEAD
-	fi
-	(cd spine-runtimes/spine-godot && $SCONS platform=linux arch=arm64 target=template_release -j"$JOBS") \
-		> spine-build.log 2>&1 || die "spine build failed, see $B/spine-build.log"
-fi
-
 # ---------------------------------------------------------------- install into game/
 say "install into $OUT"
 install -m 755 "$GODOT_BIN" "$OUT/godot.arm64"
@@ -167,17 +213,6 @@ cp -L "$SPINE_SO" "$OUT/"
 cp -L "$FMODGDE_SO" "$OUT/libGodotFmod.linux.template_release.x86_64.so"
 cp -L fmodstudioapi20306linux/api/core/lib/arm64/libfmod.so.14 \
 	fmodstudioapi20306linux/api/studio/lib/arm64/libfmodstudio.so.14 "$OUT/"
-
-# Steamworks: the real arm64 lib renamed to libsteam_apX.so, behind our libsteam_api.so shim
-python3 -I - "$STEAM_API" "$OUT/overlay/libsteam_apX.so" <<'PY'
-import sys
-d = open(sys.argv[1], "rb").read()
-old, new = b"\0libsteam_api.so\0", b"\0libsteam_apX.so\0"
-assert d.count(old) == 1, "unexpected libsteam_api.so layout"
-open(sys.argv[2], "wb").write(d.replace(old, new))
-PY
-gcc -shared -fPIC -O2 -o "$OUT/overlay/libsteam_api.so" "$ROOT/steam_shim/steam_shim.c" \
-	-Wl,--no-as-needed -L"$OUT/overlay" -l:libsteam_apX.so -Wl,-rpath,'$ORIGIN'
 
 say "done"
 cat <<EOF
